@@ -56,15 +56,8 @@ pub struct OpenBankingConsent {
 pub struct AccountBalance {
     /// The nominal code for this account.
     pub nominal_code: u32,
-    /// Account display name.
-    #[serde(default)]
-    pub account_name: Option<String>,
     /// Current balance (positive = credit, negative = debit).
-    #[serde(with = "rust_decimal::serde::str")]
-    pub balance: Decimal,
-    /// Currency code.
-    #[serde(default)]
-    pub currency: Option<String>,
+    pub amount: Decimal,
 }
 
 /// A bank transaction from the statement.
@@ -106,7 +99,7 @@ pub struct GetAccountsResponse {
 pub struct GetAccountBalancesResponse {
     /// List of account balances.
     #[serde(default)]
-    pub balances: Vec<AccountBalance>,
+    pub account_balances: Vec<AccountBalance>,
 }
 
 /// Response body for Bank_Search.

@@ -133,20 +133,10 @@ pub struct GetAccountBalancesParams {
     pub query: BalanceQuery,
 }
 
-/// Query type for account balances - either by search params or specific nominal codes.
-#[derive(Debug, Clone, Serialize)]
-#[serde(untagged)]
-pub enum BalanceQuery {
-    /// Search by parameters (same as GetAccounts).
-    Search(GetAccountsParams),
-    /// Query specific accounts by nominal code.
-    NominalCodes(NominalCodesQuery),
-}
-
-/// Query by specific nominal codes.
+/// Query containing nominal codes for balance lookup.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub struct NominalCodesQuery {
+pub struct BalanceQuery {
     /// List of nominal codes to query.
     pub nominal_codes: NominalCodesList,
 }
@@ -163,16 +153,9 @@ impl GetAccountBalancesParams {
     /// Create parameters to query balances by nominal codes.
     pub fn by_nominal_codes(codes: Vec<u32>) -> Self {
         Self {
-            query: BalanceQuery::NominalCodes(NominalCodesQuery {
+            query: BalanceQuery {
                 nominal_codes: NominalCodesList { nominal_code: codes },
-            }),
-        }
-    }
-
-    /// Create parameters to query balances using search filters.
-    pub fn by_search(params: GetAccountsParams) -> Self {
-        Self {
-            query: BalanceQuery::Search(params),
+            },
         }
     }
 }

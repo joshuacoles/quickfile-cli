@@ -231,12 +231,23 @@ impl Cli {
     }
 
     async fn run_balances(&self, client: &QuickFileClient, nominal_codes: &[u32]) -> Result<()> {
-        let params = if nominal_codes.is_empty() {
-            GetAccountBalancesParams::by_search(Default::default())
+        use std::collections::HashMap;
+
+        // Always fetch accounts to get names
+        let accounts = client.get_accounts(Default::default()).await?;
+        let account_names: HashMap<u32, &str> = accounts
+            .iter()
+            .map(|a| (a.nominal_code, a.name.as_str()))
+            .collect();
+
+        // If no nominal codes specified, use all accounts
+        let codes = if nominal_codes.is_empty() {
+            accounts.iter().map(|a| a.nominal_code).collect()
         } else {
-            GetAccountBalancesParams::by_nominal_codes(nominal_codes.to_vec())
+            nominal_codes.to_vec()
         };
 
+        let params = GetAccountBalancesParams::by_nominal_codes(codes);
         let balances = client.get_account_balances(params).await?;
 
         match self.output {
@@ -244,15 +255,18 @@ impl Cli {
                 println!("{}", serde_json::to_string_pretty(&balances)?);
             }
             OutputFormat::Table => {
-                println!("{:<8} {:<30} {:>15} {}", "Code", "Name", "Balance", "Currency");
-                println!("{}", "-".repeat(65));
+                println!("{:<8} {:<30} {:>15}", "Code", "Name", "Balance");
+                println!("{}", "-".repeat(55));
                 for balance in balances {
+                    let name = account_names
+                        .get(&balance.nominal_code)
+                        .copied()
+                        .unwrap_or("-");
                     println!(
-                        "{:<8} {:<30} {:>15} {}",
+                        "{:<8} {:<30} {:>15}",
                         balance.nominal_code,
-                        truncate(balance.account_name.as_deref().unwrap_or("-"), 30),
-                        balance.balance,
-                        balance.currency.as_deref().unwrap_or("-")
+                        truncate(name, 30),
+                        balance.amount,
                     );
                 }
             }

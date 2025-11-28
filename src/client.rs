@@ -245,7 +245,7 @@ impl QuickFileClient {
     ) -> Result<Vec<AccountBalance>> {
         let response: GetAccountBalancesResponse =
             self.execute("bank/getaccountbalances", params).await?;
-        Ok(response.balances)
+        Ok(response.account_balances)
     }
 
     /// Search bank transactions.
