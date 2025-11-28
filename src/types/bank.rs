@@ -75,10 +75,10 @@ pub struct Transaction {
     #[serde(default)]
     pub notes: Option<String>,
     /// Transaction amount (positive = credit/money in, negative = debit/money out).
-    pub amount: f64,
+    pub amount: Decimal,
     /// Running balance after this transaction.
     #[serde(default)]
-    pub balance: Option<f64>,
+    pub balance: Option<Decimal>,
     /// Tag status (e.g., "tagged", "untagged").
     #[serde(default)]
     pub tag_status: Option<String>,

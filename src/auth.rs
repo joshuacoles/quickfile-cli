@@ -54,9 +54,13 @@ impl Credentials {
             "{}{}{}",
             self.account_number, self.api_key, submission_number
         );
-        let mut hasher = Md5::new();
-        hasher.update(input.as_bytes());
-        let result = hasher.finalize();
+
+        let result = {
+            let mut hasher = Md5::new();
+            hasher.update(input.as_bytes());
+            hasher.finalize()
+        };
+
         format!("{:x}", result)
     }
 

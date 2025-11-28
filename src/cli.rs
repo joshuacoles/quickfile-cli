@@ -2,12 +2,48 @@
 
 use chrono::NaiveDate;
 use clap::{Parser, Subcommand};
+use tabled::{Table, Tabled};
 
 use crate::auth::Credentials;
 use crate::client::QuickFileClient;
 use crate::error::Result;
 use crate::requests::bank::{GetAccountBalancesParams, GetAccountsParams, SearchParams};
 use crate::types::common::{AccountType, TransactionType};
+
+/// Display row for bank accounts table.
+#[derive(Tabled)]
+struct AccountRow {
+    #[tabled(rename = "Code")]
+    code: u32,
+    #[tabled(rename = "Name")]
+    name: String,
+    #[tabled(rename = "Type")]
+    account_type: String,
+}
+
+/// Display row for account balances table.
+#[derive(Tabled)]
+struct BalanceRow {
+    #[tabled(rename = "Code")]
+    code: u32,
+    #[tabled(rename = "Name")]
+    name: String,
+    #[tabled(rename = "Balance")]
+    balance: String,
+}
+
+/// Display row for transactions table.
+#[derive(Tabled)]
+struct TransactionRow {
+    #[tabled(rename = "Date")]
+    date: String,
+    #[tabled(rename = "Reference")]
+    reference: String,
+    #[tabled(rename = "Amount")]
+    amount: String,
+    #[tabled(rename = "Status")]
+    status: String,
+}
 
 /// QuickFile API command-line client.
 ///
@@ -165,9 +201,11 @@ impl Cli {
                 self.run_accounts(&client, account_type, *show_hidden, *open_banking)
                     .await
             }
+
             Commands::Balances { nominal_code } => {
                 self.run_balances(&client, nominal_code).await
             }
+
             Commands::Transactions {
                 nominal_code,
                 from,
@@ -187,6 +225,7 @@ impl Cli {
                 )
                 .await
             }
+
             Commands::AccountInfo => self.run_account_info(&client).await,
         }
     }
@@ -214,16 +253,15 @@ impl Cli {
                 println!("{}", serde_json::to_string_pretty(&accounts)?);
             }
             OutputFormat::Table => {
-                println!("{:<8} {:<30} {:<12}", "Code", "Name", "Type");
-                println!("{}", "-".repeat(54));
-                for account in accounts {
-                    println!(
-                        "{:<8} {:<30} {:<12}",
-                        account.nominal_code,
-                        truncate(&account.name, 30),
-                        format!("{:?}", account.bank_type),
-                    );
-                }
+                let rows: Vec<AccountRow> = accounts
+                    .iter()
+                    .map(|a| AccountRow {
+                        code: a.nominal_code,
+                        name: a.name.clone(),
+                        account_type: format!("{:?}", a.bank_type),
+                    })
+                    .collect();
+                println!("{}", Table::new(rows));
             }
         }
 
@@ -255,20 +293,19 @@ impl Cli {
                 println!("{}", serde_json::to_string_pretty(&balances)?);
             }
             OutputFormat::Table => {
-                println!("{:<8} {:<30} {:>15}", "Code", "Name", "Balance");
-                println!("{}", "-".repeat(55));
-                for balance in balances {
-                    let name = account_names
-                        .get(&balance.nominal_code)
-                        .copied()
-                        .unwrap_or("-");
-                    println!(
-                        "{:<8} {:<30} {:>15}",
-                        balance.nominal_code,
-                        truncate(name, 30),
-                        balance.amount,
-                    );
-                }
+                let rows: Vec<BalanceRow> = balances
+                    .iter()
+                    .map(|b| BalanceRow {
+                        code: b.nominal_code,
+                        name: account_names
+                            .get(&b.nominal_code)
+                            .copied()
+                            .unwrap_or("-")
+                            .to_string(),
+                        balance: b.amount.to_string(),
+                    })
+                    .collect();
+                println!("{}", Table::new(rows));
             }
         }
 
@@ -319,22 +356,21 @@ impl Cli {
                 println!("{}", serde_json::to_string_pretty(&all_transactions)?);
             }
             OutputFormat::Table => {
-                println!(
-                    "{:<12} {:<40} {:>12} {}",
-                    "Date", "Reference", "Amount", "Status"
-                );
-                println!("{}", "-".repeat(75));
-                for txn in all_transactions {
-                    // Parse date from ISO format
-                    let date = txn.transaction_date.split('T').next().unwrap_or(&txn.transaction_date);
-                    println!(
-                        "{:<12} {:<40} {:>12.2} {}",
-                        date,
-                        truncate(txn.reference.as_deref().unwrap_or("-"), 40),
-                        txn.amount,
-                        txn.tag_status.as_deref().unwrap_or("-")
-                    );
-                }
+                let rows: Vec<TransactionRow> = all_transactions
+                    .iter()
+                    .map(|t| TransactionRow {
+                        date: t
+                            .transaction_date
+                            .split('T')
+                            .next()
+                            .unwrap_or(&t.transaction_date)
+                            .to_string(),
+                        reference: t.reference.as_deref().unwrap_or("-").to_string(),
+                        amount: format!("{:.2}", t.amount),
+                        status: t.tag_status.as_deref().unwrap_or("-").to_string(),
+                    })
+                    .collect();
+                println!("{}", Table::new(rows));
             }
         }
 
@@ -367,14 +403,5 @@ impl Cli {
         }
 
         Ok(())
-    }
-}
-
-/// Truncate a string to a maximum length.
-fn truncate(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        format!("{}...", &s[..max_len - 3])
     }
 }
