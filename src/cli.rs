@@ -214,15 +214,14 @@ impl Cli {
                 println!("{}", serde_json::to_string_pretty(&accounts)?);
             }
             OutputFormat::Table => {
-                println!("{:<8} {:<30} {:<12} {}", "Code", "Name", "Type", "Currency");
-                println!("{}", "-".repeat(60));
+                println!("{:<8} {:<30} {:<12}", "Code", "Name", "Type");
+                println!("{}", "-".repeat(54));
                 for account in accounts {
                     println!(
-                        "{:<8} {:<30} {:<12} {}",
+                        "{:<8} {:<30} {:<12}",
                         account.nominal_code,
-                        truncate(&account.account_name, 30),
-                        format!("{:?}", account.account_type),
-                        account.currency.as_deref().unwrap_or("-")
+                        truncate(&account.name, 30),
+                        format!("{:?}", account.bank_type),
                     );
                 }
             }
@@ -308,16 +307,18 @@ impl Cli {
             OutputFormat::Table => {
                 println!(
                     "{:<12} {:<40} {:>12} {}",
-                    "Date", "Reference", "Amount", "Tagged"
+                    "Date", "Reference", "Amount", "Status"
                 );
                 println!("{}", "-".repeat(75));
                 for txn in all_transactions {
+                    // Parse date from ISO format
+                    let date = txn.transaction_date.split('T').next().unwrap_or(&txn.transaction_date);
                     println!(
-                        "{:<12} {:<40} {:>12} {}",
-                        txn.transaction_date,
+                        "{:<12} {:<40} {:>12.2} {}",
+                        date,
                         truncate(txn.reference.as_deref().unwrap_or("-"), 40),
                         txn.amount,
-                        if txn.tagged { "Yes" } else { "No" }
+                        txn.tag_status.as_deref().unwrap_or("-")
                     );
                 }
             }

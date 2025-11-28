@@ -11,7 +11,8 @@ use crate::types::bank::{
     TransactionPage,
 };
 use crate::types::common::{
-    ApiPayload, ApiRequest, ApiResponse, Authentication, RequestHeader, ResponseHeader,
+    ApiPayload, ApiRequest, Authentication, ErrorResponse, MethodResponse, RequestHeader,
+    ResponseHeader,
 };
 use crate::types::system::{
     AccountDetails, GetAccountDetailsRequest, GetAccountDetailsResponse, ReturnVariable,
@@ -83,20 +84,19 @@ impl QuickFileClient {
 
         RequestHeader {
             message_type: "Request".to_string(),
-            device_id: None,
             submission_number,
             authentication: Authentication {
                 acc_number: self.credentials.account_number().to_string(),
                 md5_value,
+                application_id: self.credentials.application_id().to_string(),
             },
-            application_id: self.credentials.application_id().to_string(),
         }
     }
 
     /// Execute an API request and parse the response.
     async fn execute<Req, Resp>(&self, method: &str, body: Req) -> Result<Resp>
     where
-        Req: Serialize,
+        Req: Serialize + std::fmt::Debug,
         Resp: DeserializeOwned,
     {
         let url = self.endpoint_url(method);
@@ -106,15 +106,53 @@ impl QuickFileClient {
             payload: ApiPayload { header, body },
         };
 
+        // Debug: print the request JSON
+        if std::env::var("QUICKFILE_DEBUG").is_ok() {
+            eprintln!("=== REQUEST URL ===\n{}", url);
+            eprintln!("=== REQUEST BODY ===\n{}", serde_json::to_string_pretty(&request).unwrap_or_default());
+        }
+
         let response = self
             .http
             .post(&url)
             .json(&request)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
 
-        let api_response: ApiResponse<Resp> = response.json().await?;
+        // Debug: print response status and body before checking
+        if std::env::var("QUICKFILE_DEBUG").is_ok() {
+            eprintln!("=== RESPONSE STATUS ===\n{}", response.status());
+        }
+
+        let response_text = response.text().await?;
+
+        if std::env::var("QUICKFILE_DEBUG").is_ok() {
+            eprintln!("=== RESPONSE BODY ===\n{}", response_text);
+        }
+
+        // Try to parse as error response first
+        if let Ok(error_response) = serde_json::from_str::<ErrorResponse>(&response_text) {
+            if let Some(errors) = error_response.errors {
+                let message = errors.error.join("; ");
+                return Err(Error::Api {
+                    code: "ApiError".to_string(),
+                    message,
+                });
+            }
+        }
+
+        // Parse the method-wrapped response
+        let method_response: MethodResponse<Resp> = serde_json::from_str(&response_text)?;
+
+        // Extract the inner response (there should be exactly one key like "System_GetAccountDetails")
+        let api_response = method_response
+            .inner
+            .into_values()
+            .next()
+            .ok_or_else(|| Error::Api {
+                code: "InvalidResponse".to_string(),
+                message: "No method response found".to_string(),
+            })?;
 
         // Check for API-level errors
         self.check_response_status(&api_response.header)?;
@@ -124,13 +162,18 @@ impl QuickFileClient {
 
     /// Check the response header for errors.
     fn check_response_status(&self, header: &ResponseHeader) -> Result<()> {
-        if header.status.is_ok() {
+        // If no status field, assume success
+        let status = match &header.status {
+            Some(s) => s,
+            None => return Ok(()),
+        };
+
+        if status.is_ok() {
             return Ok(());
         }
 
-        let code = header.status.status_code.clone();
-        let message = header
-            .status
+        let code = status.status_code.clone();
+        let message = status
             .status_message
             .clone()
             .unwrap_or_else(|| "Unknown error".to_string());
@@ -174,7 +217,7 @@ impl QuickFileClient {
     /// ```
     pub async fn get_accounts(&self, params: GetAccountsParams) -> Result<Vec<BankAccount>> {
         let response: GetAccountsResponse = self.execute("bank/getaccounts", params).await?;
-        Ok(response.accounts)
+        Ok(response.bank_accounts)
     }
 
     /// Get account balances.

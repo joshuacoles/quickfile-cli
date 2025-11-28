@@ -39,6 +39,14 @@ pub enum ReturnVariable {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct GetAccountDetailsRequest {
+    /// Account details containing the account number and return variables.
+    pub account_details: AccountDetailsQuery,
+}
+
+/// Account details query containing account number and return variables.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AccountDetailsQuery {
     /// The account number to query (must match authenticated account).
     pub account_number: String,
     /// Variables to return in the response.
@@ -57,6 +65,17 @@ pub struct ReturnVariables {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct GetAccountDetailsResponse {
+    /// The account details.
+    pub account_details: AccountDetailsData,
+}
+
+/// Account details data from the response.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AccountDetailsData {
+    /// Account number.
+    #[serde(default)]
+    pub account_number: Option<String>,
     /// Company/business name.
     #[serde(default)]
     pub company_name: Option<String>,
@@ -138,13 +157,14 @@ pub struct AccountDetails {
 
 impl From<GetAccountDetailsResponse> for AccountDetails {
     fn from(resp: GetAccountDetailsResponse) -> Self {
+        let data = resp.account_details;
         Self {
-            company_name: resp.company_name,
-            company_number: resp.company_number,
-            business_type: resp.business_type,
-            base_currency: resp.base_currency,
-            vat_reg_number: resp.vat_reg_number,
-            daily_api_limit: resp.daily_data_transfer_limit,
+            company_name: data.company_name,
+            company_number: data.company_number,
+            business_type: data.business_type,
+            base_currency: data.base_currency,
+            vat_reg_number: data.vat_reg_number,
+            daily_api_limit: data.daily_data_transfer_limit,
         }
     }
 }

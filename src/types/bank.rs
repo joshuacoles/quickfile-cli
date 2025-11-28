@@ -10,18 +10,26 @@ use super::common::AccountType;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct BankAccount {
+    /// Internal bank ID.
+    pub bank_id: u32,
+    /// Display name of the account.
+    pub name: String,
     /// The nominal code for this account (e.g., 1200-1299).
     pub nominal_code: u32,
-    /// Display name of the account.
-    pub account_name: String,
     /// Type of bank account.
-    pub account_type: AccountType,
-    /// Currency code (e.g., "GBP").
+    pub bank_type: AccountType,
+    /// Whether this is the default account.
     #[serde(default)]
-    pub currency: Option<String>,
+    pub is_default_account: bool,
+    /// Logo path for the bank.
+    #[serde(default)]
+    pub logo_path: Option<String>,
     /// Whether the account is hidden from default views.
     #[serde(default)]
     pub is_hidden: bool,
+    /// Currency code (e.g., "GBP") - if available.
+    #[serde(default)]
+    pub currency: Option<String>,
     /// Open Banking consent information, if available.
     #[serde(default)]
     pub open_banking_consent: Option<OpenBankingConsent>,
@@ -64,10 +72,9 @@ pub struct AccountBalance {
 #[serde(rename_all = "PascalCase")]
 pub struct Transaction {
     /// Unique transaction identifier.
-    #[serde(rename = "TransactionId")]
-    pub id: u64,
+    pub transaction_id: u64,
     /// Date of the transaction.
-    pub transaction_date: NaiveDate,
+    pub transaction_date: String,
     /// Transaction reference/description from the bank.
     #[serde(default)]
     pub reference: Option<String>,
@@ -75,26 +82,22 @@ pub struct Transaction {
     #[serde(default)]
     pub notes: Option<String>,
     /// Transaction amount (positive = credit/money in, negative = debit/money out).
-    #[serde(with = "rust_decimal::serde::str")]
-    pub amount: Decimal,
+    pub amount: f64,
     /// Running balance after this transaction.
-    #[serde(default, with = "rust_decimal::serde::str_option")]
-    pub balance: Option<Decimal>,
-    /// Whether this transaction has been tagged/categorized.
     #[serde(default)]
-    pub tagged: bool,
-    /// The nominal code of the account this transaction belongs to.
+    pub balance: Option<f64>,
+    /// Tag status (e.g., "tagged", "untagged").
     #[serde(default)]
-    pub nominal_code: Option<u32>,
+    pub tag_status: Option<String>,
 }
 
 /// Response body for Bank_GetAccounts.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct GetAccountsResponse {
-    /// List of bank accounts, grouped by type in the API but flattened here.
+    /// List of bank accounts.
     #[serde(default)]
-    pub accounts: Vec<BankAccount>,
+    pub bank_accounts: Vec<BankAccount>,
 }
 
 /// Response body for Bank_GetAccountBalances.
@@ -110,12 +113,51 @@ pub struct GetAccountBalancesResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SearchResponse {
+    /// Metadata about the search results.
+    #[serde(default)]
+    pub meta_data: Option<SearchMetaData>,
     /// Transactions matching the search criteria.
     #[serde(default)]
-    pub transactions: Vec<Transaction>,
-    /// Record meta information.
+    pub transactions: Option<TransactionsWrapper>,
+}
+
+/// Wrapper for the Transaction array.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TransactionsWrapper {
+    /// The transaction list.
     #[serde(default)]
-    pub record_set_info: Option<RecordSetInfo>,
+    pub transaction: Vec<Transaction>,
+}
+
+/// Metadata from Bank_Search response.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SearchMetaData {
+    /// Total records found.
+    #[serde(default)]
+    pub recordset_count: Option<u32>,
+    /// Records returned.
+    #[serde(default)]
+    pub return_count: Option<u32>,
+    /// Bank account name.
+    #[serde(default)]
+    pub bank_name: Option<String>,
+    /// Bank account type.
+    #[serde(default)]
+    pub bank_type: Option<String>,
+    /// Bank account number.
+    #[serde(default)]
+    pub account_no: Option<String>,
+    /// Sort code.
+    #[serde(default)]
+    pub sort_code: Option<String>,
+    /// Currency code.
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Current balance.
+    #[serde(default)]
+    pub current_balance: Option<f64>,
 }
 
 /// Pagination metadata for search results.
@@ -150,15 +192,20 @@ impl TransactionPage {
     /// Create a TransactionPage from the API response.
     pub fn from_response(response: SearchResponse, offset: u32, page_size: u32) -> Self {
         let total_count = response
-            .record_set_info
+            .meta_data
             .as_ref()
-            .and_then(|r| r.total_records);
+            .and_then(|r| r.recordset_count);
 
-        let returned = response.transactions.len() as u32;
+        let transactions = response
+            .transactions
+            .map(|t| t.transaction)
+            .unwrap_or_default();
+
+        let returned = transactions.len() as u32;
         let has_more = returned >= page_size;
 
         Self {
-            transactions: response.transactions,
+            transactions,
             total_count,
             offset,
             has_more,

@@ -1,6 +1,6 @@
 //! Request builders for System API endpoints.
 
-use crate::types::system::{GetAccountDetailsRequest, ReturnVariable, ReturnVariables};
+use crate::types::system::{AccountDetailsQuery, GetAccountDetailsRequest, ReturnVariable, ReturnVariables};
 
 impl GetAccountDetailsRequest {
     /// Create a request to get account details.
@@ -11,8 +11,10 @@ impl GetAccountDetailsRequest {
     /// * `variables` - Which variables to return in the response
     pub fn new(account_number: impl Into<String>, variables: Vec<ReturnVariable>) -> Self {
         Self {
-            account_number: account_number.into(),
-            return_variables: ReturnVariables { variable: variables },
+            account_details: AccountDetailsQuery {
+                account_number: account_number.into(),
+                return_variables: ReturnVariables { variable: variables },
+            },
         }
     }
 

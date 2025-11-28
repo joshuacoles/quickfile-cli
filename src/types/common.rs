@@ -73,16 +73,10 @@ pub enum TransactionType {
 pub struct RequestHeader {
     /// Always "Request" for outgoing messages.
     pub message_type: String,
-    /// Device identifier (optional, for mobile apps).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub device_id: Option<String>,
     /// Unique identifier for this request.
     pub submission_number: String,
-    /// Authentication details.
+    /// Authentication details (includes ApplicationID).
     pub authentication: Authentication,
-    /// Application identifier.
-    #[serde(rename = "ApplicationID")]
-    pub application_id: String,
 }
 
 /// Authentication block in request header.
@@ -94,6 +88,9 @@ pub struct Authentication {
     /// MD5 signature of account number + API key + submission number.
     #[serde(rename = "MD5Value")]
     pub md5_value: String,
+    /// Application identifier.
+    #[serde(rename = "ApplicationID")]
+    pub application_id: String,
 }
 
 /// Response header from API calls.
@@ -103,9 +100,11 @@ pub struct ResponseHeader {
     /// Always "Response" for incoming messages.
     pub message_type: String,
     /// Echo of the submission number.
+    #[serde(default)]
     pub submission_number: Option<String>,
-    /// Response status.
-    pub status: ResponseStatus,
+    /// Response status (not always present in successful responses).
+    #[serde(default)]
+    pub status: Option<ResponseStatus>,
 }
 
 /// Status block in response header.
@@ -144,6 +143,7 @@ pub struct ApiPayload<B> {
 }
 
 /// Wrapper for the full API response envelope.
+/// Note: The actual response is wrapped in a method-specific key like "System_GetAccountDetails"
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct ApiResponse<B> {
@@ -151,4 +151,28 @@ pub struct ApiResponse<B> {
     pub header: ResponseHeader,
     /// Response body (endpoint-specific).
     pub body: B,
+}
+
+/// Generic wrapper to extract the inner response regardless of method name.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MethodResponse<B> {
+    /// The inner response (we'll extract this dynamically).
+    #[serde(flatten)]
+    pub inner: std::collections::HashMap<String, ApiResponse<B>>,
+}
+
+/// Error response from the API.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ErrorResponse {
+    /// Error details.
+    pub errors: Option<ErrorDetails>,
+}
+
+/// Error details container.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ErrorDetails {
+    /// List of error messages.
+    pub error: Vec<String>,
 }

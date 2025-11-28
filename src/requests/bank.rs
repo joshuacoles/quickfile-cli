@@ -10,18 +10,53 @@ use crate::types::common::{AccountOrderBy, AccountType, OrderDirection, Transact
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct GetAccountsParams {
-    /// How to order the results.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order_results_by: Option<AccountOrderBy>,
-    /// Filter by account types.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub account_types: Option<AccountTypes>,
-    /// Whether to include hidden accounts.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub show_hidden: Option<bool>,
-    /// Whether to include Open Banking consent information.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub get_open_banking_consents: Option<bool>,
+    /// Search parameters wrapper.
+    pub search_parameters: GetAccountsSearchParams,
+}
+
+/// Inner search parameters for Bank_GetAccounts.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GetAccountsSearchParams {
+    /// How to order the results (required).
+    pub order_results_by: AccountOrderBy,
+    /// Filter by account types (required).
+    pub account_types: AccountTypes,
+    /// Whether to include hidden accounts (as string "true"/"false").
+    #[serde(serialize_with = "serialize_bool_as_string")]
+    pub show_hidden: bool,
+    /// Whether to include Open Banking consent information (as string "true"/"false").
+    #[serde(serialize_with = "serialize_bool_as_string")]
+    pub get_open_banking_consents: bool,
+}
+
+impl Default for GetAccountsSearchParams {
+    fn default() -> Self {
+        Self {
+            order_results_by: AccountOrderBy::Position,
+            account_types: AccountTypes {
+                account_type: vec![
+                    AccountType::Current,
+                    AccountType::CreditCard,
+                    AccountType::BuildingSoc,
+                    AccountType::Loan,
+                    AccountType::Merchant,
+                    AccountType::Equity,
+                    AccountType::Petty,
+                    AccountType::Reserve,
+                ],
+            },
+            show_hidden: false,
+            get_open_banking_consents: false,
+        }
+    }
+}
+
+fn serialize_bool_as_string<S>(value: &bool, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.serialize_str(if *value { "true" } else { "false" })
 }
 
 /// Wrapper for account types array in requests.
@@ -75,13 +110,16 @@ impl GetAccountsParamsBuilder {
 
     /// Build the parameters.
     pub fn build(self) -> GetAccountsParams {
+        let default = GetAccountsSearchParams::default();
         GetAccountsParams {
-            order_results_by: self.order_by,
-            account_types: self.account_types.map(|types| AccountTypes {
-                account_type: types,
-            }),
-            show_hidden: self.show_hidden,
-            get_open_banking_consents: self.get_open_banking_consents,
+            search_parameters: GetAccountsSearchParams {
+                order_results_by: self.order_by.unwrap_or(default.order_results_by),
+                account_types: self.account_types.map(|types| AccountTypes {
+                    account_type: types,
+                }).unwrap_or(default.account_types),
+                show_hidden: self.show_hidden.unwrap_or(default.show_hidden),
+                get_open_banking_consents: self.get_open_banking_consents.unwrap_or(default.get_open_banking_consents),
+            },
         }
     }
 }
@@ -148,21 +186,17 @@ pub struct SearchParams {
 }
 
 /// The actual search parameters for Bank_Search.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SearchParameters {
     /// Number of records to return (max 200).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub return_count: Option<u32>,
+    pub return_count: u32,
     /// Offset for pagination.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub offset: Option<u32>,
-    /// How to order results.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order_results_by: Option<TransactionOrderBy>,
-    /// Order direction.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order_direction: Option<OrderDirection>,
+    pub offset: u32,
+    /// How to order results (required).
+    pub order_results_by: TransactionOrderBy,
+    /// Order direction (required).
+    pub order_direction: OrderDirection,
     /// Bank account nominal code (1200-1299).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nominal_code: Option<u32>,
@@ -189,26 +223,45 @@ pub struct SearchParameters {
     pub transaction_type: Option<TransactionType>,
 }
 
+impl Default for SearchParameters {
+    fn default() -> Self {
+        Self {
+            return_count: 200,
+            offset: 0,
+            order_results_by: TransactionOrderBy::TransactionDate,
+            order_direction: OrderDirection::Desc,
+            nominal_code: None,
+            reference: None,
+            notes: None,
+            from_date: None,
+            to_date: None,
+            amount_from: None,
+            amount_to: None,
+            transaction_type: None,
+        }
+    }
+}
+
 impl SearchParams {
     /// Create a new builder for SearchParams.
     pub fn builder() -> SearchParamsBuilder {
         SearchParamsBuilder::default()
     }
 
-    /// Get the page size (return count), defaulting to 200 if not set.
+    /// Get the page size (return count).
     pub fn page_size(&self) -> u32 {
-        self.search_parameters.return_count.unwrap_or(200)
+        self.search_parameters.return_count
     }
 
-    /// Get the current offset, defaulting to 0 if not set.
+    /// Get the current offset.
     pub fn offset(&self) -> u32 {
-        self.search_parameters.offset.unwrap_or(0)
+        self.search_parameters.offset
     }
 
     /// Create a copy with a new offset for pagination.
     pub fn with_offset(&self, offset: u32) -> Self {
         let mut clone = self.clone();
-        clone.search_parameters.offset = Some(offset);
+        clone.search_parameters.offset = offset;
         clone
     }
 }
@@ -307,12 +360,13 @@ impl SearchParamsBuilder {
 
     /// Build the parameters.
     pub fn build(self) -> SearchParams {
+        let default = SearchParameters::default();
         SearchParams {
             search_parameters: SearchParameters {
-                return_count: self.return_count,
-                offset: self.offset,
-                order_results_by: self.order_by,
-                order_direction: self.order_direction,
+                return_count: self.return_count.unwrap_or(default.return_count),
+                offset: self.offset.unwrap_or(default.offset),
+                order_results_by: self.order_by.unwrap_or(default.order_results_by),
+                order_direction: self.order_direction.unwrap_or(default.order_direction),
                 nominal_code: self.nominal_code,
                 reference: self.reference,
                 notes: self.notes,

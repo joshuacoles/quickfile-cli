@@ -11,7 +11,7 @@ pub use bank::{
 };
 pub use common::{
     AccountOrderBy, AccountType, ApiPayload, ApiRequest, ApiResponse, Authentication,
-    OrderDirection, RequestHeader, ResponseHeader, ResponseStatus, TransactionOrderBy,
-    TransactionType,
+    ErrorDetails, ErrorResponse, MethodResponse, OrderDirection, RequestHeader, ResponseHeader,
+    ResponseStatus, TransactionOrderBy, TransactionType,
 };
 pub use system::{AccountDetails, GetAccountDetailsResponse, ReturnVariable};
