@@ -25,3 +25,4 @@ uuid = { version = "1", features = ["v4"] }
 rust_decimal = { version = "1", features = ["serde", "serde-with-str"] }
 clap = { version = "4", features = ["derive", "env"] }
 tabled = { version = "0.17", features = ["ansi"] }
+bon = "3.8.1"
