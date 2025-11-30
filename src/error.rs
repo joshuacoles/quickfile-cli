@@ -43,6 +43,10 @@ pub enum Error {
         /// Description of what was invalid.
         message: String,
     },
+
+    /// IO error (e.g., file write failure).
+    #[error("IO error: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 /// Result type alias for QuickFile operations.

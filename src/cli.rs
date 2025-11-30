@@ -1,13 +1,17 @@
 //! Command-line interface for the QuickFile API client.
 
-use chrono::NaiveDate;
+use std::path::PathBuf;
+
+use chrono::{NaiveDate, Utc};
 use clap::{Parser, Subcommand};
+use serde::Serialize;
 use tabled::{Table, Tabled};
 
 use crate::auth::Credentials;
 use crate::client::QuickFileClient;
 use crate::error::Result;
 use crate::requests::bank::{GetAccountBalancesParams, GetAccountsParams, SearchParams};
+use crate::types::bank::Transaction;
 use crate::types::common::{AccountType, TransactionType};
 
 /// Display row for bank accounts table.
@@ -43,6 +47,21 @@ struct TransactionRow {
     amount: String,
     #[tabled(rename = "Status")]
     status: String,
+}
+
+/// Export data structure for JSON output.
+#[derive(Serialize)]
+struct ExportData {
+    exported_at: String,
+    accounts: Vec<ExportAccount>,
+}
+
+/// Single account data in export.
+#[derive(Serialize)]
+struct ExportAccount {
+    nominal_code: u32,
+    name: String,
+    transactions: Vec<Transaction>,
 }
 
 /// QuickFile API command-line client.
@@ -136,6 +155,29 @@ pub enum Commands {
 
     /// Get account details and verify authentication
     AccountInfo,
+
+    /// Export transactions to JSON
+    Export {
+        /// Export from specific accounts (if not specified, exports all)
+        #[arg(long, short = 'n')]
+        nominal_code: Vec<u32>,
+
+        /// Output file (default: stdout)
+        #[arg(long, short = 'o')]
+        output: Option<PathBuf>,
+
+        /// Start date filter (YYYY-MM-DD)
+        #[arg(long)]
+        from: Option<NaiveDate>,
+
+        /// End date filter (YYYY-MM-DD)
+        #[arg(long)]
+        to: Option<NaiveDate>,
+
+        /// Pretty-print JSON output
+        #[arg(long)]
+        pretty: bool,
+    },
 }
 
 /// Account type argument wrapper for CLI parsing.
@@ -227,6 +269,17 @@ impl Cli {
             }
 
             Commands::AccountInfo => self.run_account_info(&client).await,
+
+            Commands::Export {
+                nominal_code,
+                output,
+                from,
+                to,
+                pretty,
+            } => {
+                self.run_export(&client, nominal_code, output.as_deref(), *from, *to, *pretty)
+                    .await
+            }
         }
     }
 
@@ -400,6 +453,88 @@ impl Cli {
                     println!("API Limit:     {} calls/day", limit);
                 }
             }
+        }
+
+        Ok(())
+    }
+
+    async fn run_export(
+        &self,
+        client: &QuickFileClient,
+        nominal_codes: &[u32],
+        output: Option<&std::path::Path>,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+        pretty: bool,
+    ) -> Result<()> {
+        // Get all accounts to have names available
+        let all_accounts = client.get_accounts(Default::default()).await?;
+
+        // Determine which accounts to export
+        let accounts_to_export: Vec<_> = if nominal_codes.is_empty() {
+            all_accounts.iter().collect()
+        } else {
+            all_accounts
+                .iter()
+                .filter(|a| nominal_codes.contains(&a.nominal_code))
+                .collect()
+        };
+
+        // Export transactions for each account
+        let mut export_accounts = Vec::new();
+
+        for account in accounts_to_export {
+            eprintln!(
+                "Exporting account {} ({})...",
+                account.nominal_code, account.name
+            );
+
+            let mut builder = SearchParams::builder()
+                .nominal_code(account.nominal_code)
+                .page_size(200);
+
+            if let Some(from_date) = from {
+                builder = builder.from_date(from_date);
+            }
+            if let Some(to_date) = to {
+                builder = builder.to_date(to_date);
+            }
+
+            let params = builder.build();
+            let mut all_transactions = Vec::new();
+            let mut stream = client.transactions(params);
+
+            while let Some(page) = stream.next_page().await? {
+                all_transactions.extend(page);
+            }
+
+            eprintln!("  {} transactions", all_transactions.len());
+
+            export_accounts.push(ExportAccount {
+                nominal_code: account.nominal_code,
+                name: account.name.clone(),
+                transactions: all_transactions,
+            });
+        }
+
+        let export_data = ExportData {
+            exported_at: Utc::now().to_rfc3339(),
+            accounts: export_accounts,
+        };
+
+        // Serialize to JSON
+        let json = if pretty {
+            serde_json::to_string_pretty(&export_data)?
+        } else {
+            serde_json::to_string(&export_data)?
+        };
+
+        // Write to file or stdout
+        if let Some(path) = output {
+            std::fs::write(path, &json)?;
+            eprintln!("Exported to {}", path.display());
+        } else {
+            println!("{}", json);
         }
 
         Ok(())
